@@ -75,6 +75,10 @@
     user-select: none;
   }
   #unflip-label input { vertical-align: middle; margin-right: 6px; }
+  body.clean { padding: 0; align-items: flex-start; overflow: hidden; }
+  body.clean h1, body.clean #status, body.clean #unflip-label,
+  body.clean #tap-btn, body.clean #log { display: none; }
+  body.clean #screen-wrap { border: 0; border-radius: 0; box-shadow: none; }
 </style>
 </head>
 <body>
@@ -97,6 +101,36 @@ const statusEl = document.getElementById('status');
 const logEl = document.getElementById('log');
 
 const W = 304, H = 256;
+
+// Recording options (URL query string), for handing footage to a video team:
+//   ?clean            hides the title/status/checkbox/button/log so only the
+//                     screen remains, flush to the top-left of the page.
+//   ?bg=blue          fills the "off" pixels with a solid key colour instead of
+//                     black. Accepts blue, green, magenta, black, or a hex
+//                     like ?bg=00ff00 (no #). Implied as blue by ?clean unless
+//                     bg is given. ?bg=black keeps the normal look.
+//   ?scale=4          canvas size multiplier (default 2 -> 608x512).
+// Blue is the default key colour because the HUD only draws green/yellow/red.
+// Text is anti-aliased against the key colour, so expect slight fringing -
+// key with a little edge softening/despill in the edit.
+const params = new URLSearchParams(location.search);
+const CLEAN = params.has('clean');
+const BG_NAMES = { blue: '#0000ff', green: '#00ff00', magenta: '#ff00ff', black: '#000000' };
+function parseBg() {
+  const raw = params.get('bg') ?? (CLEAN ? 'blue' : 'black');
+  if (BG_NAMES[raw.toLowerCase()]) return BG_NAMES[raw.toLowerCase()];
+  if (/^[0-9a-f]{6}$/i.test(raw)) return '#' + raw;
+  return '#000000';
+}
+const BG_COLOR = parseBg();
+const SCALE = Math.max(1, Math.min(8, parseInt(params.get('scale') ?? '2', 10) || 2));
+canvas.style.width = (W * SCALE) + 'px';
+canvas.style.height = (H * SCALE) + 'px';
+document.getElementById('screen-wrap').style.background = BG_COLOR;
+if (CLEAN) {
+  document.body.classList.add('clean');
+  document.body.style.background = BG_COLOR;
+}
 
 // ActiveLook grey levels are 0-15; render as CSS grey. Color-panel commands
 // (rawColor/rawTextColor) use an approximate RG palette swatch instead -
@@ -148,7 +182,7 @@ function drawColor() {
 }
 
 function clear() {
-  ctx.fillStyle = '#000';
+  ctx.fillStyle = BG_COLOR;
   ctx.fillRect(0, 0, W, H);
 }
 clear();

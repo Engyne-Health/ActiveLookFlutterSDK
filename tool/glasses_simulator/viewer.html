@@ -64,6 +64,19 @@
     border-radius: 6px;
     cursor: pointer;
   }
+  #rec-btn {
+    margin-top: 8px;
+    padding: 8px 16px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #ccc;
+    background: #222;
+    border: 1px solid #444;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  #rec-btn.recording { color: #fff; background: #a02020; border-color: #d44; }
+  body.clean #rec-btn { display: none; }
   #tap-btn:hover { background: #2c2c2c; }
   #tap-btn:active { background: #383838; }
   #unflip-label {
@@ -92,6 +105,7 @@
   <canvas id="screen" width="304" height="256" style="width: 608px; height: 512px;"></canvas>
 </div>
 <button id="tap-btn">Double tap (capacitive button)</button>
+<button id="rec-btn" title="Record the screen to a video file (shortcut: R)">&#9679; Record screen (R)</button>
 <div id="log"></div>
 
 <script>
@@ -571,6 +585,98 @@ function handle(msg) {
   if (!held) present();
   log(JSON.stringify(msg));
 }
+
+// ---- Screen recording ------------------------------------------------------------------------------------------
+// Records just the glasses screen (not the page) to a video file for the film studio. A separate, larger canvas is
+// recorded (nearest-neighbour upscale of the off-screen buffer, on the ?bg key colour) so the video is crisp at
+// REC_SCALE x regardless of the on-page size, and it is repainted at a steady 30fps so the video has a constant
+// frame rate even while the map is static. Toggle with the button or the R key (the only control in ?clean mode).
+//   ?recscale=N   video size multiplier (default 4 -> 1216x1024).
+// Chrome records MP4 (H.264) where supported, else WebM; WebM may need converting:
+//   ffmpeg -i in.webm -c:v libx264 -pix_fmt yuv420p out.mp4
+const REC_SCALE = Math.max(1, Math.min(8, parseInt(params.get('recscale') ?? '4', 10) || 4));
+const REC_FPS = 30;
+const recBtn = document.getElementById('rec-btn');
+let recorder = null;
+let recTimer = null;
+let recClock = null;
+let recChunks = [];
+let recStart = 0;
+
+function pickRecMime() {
+  const options = [
+    'video/mp4;codecs=avc1',
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm',
+  ];
+  return options.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) ?? '';
+}
+
+function startRecording() {
+  if (!window.MediaRecorder) { log('recording not supported in this browser'); return; }
+  const rc = document.createElement('canvas');
+  rc.width = W * REC_SCALE;
+  rc.height = H * REC_SCALE;
+  const rctx = rc.getContext('2d');
+  rctx.imageSmoothingEnabled = false;
+  const paint = () => {
+    rctx.fillStyle = BG_COLOR;
+    rctx.fillRect(0, 0, rc.width, rc.height);
+    // The visible canvas, not the off-screen buffer: that only changes on flush, so no half-drawn frames get recorded.
+    rctx.drawImage(screenCanvas, 0, 0, rc.width, rc.height);
+  };
+  paint();
+  const mime = pickRecMime();
+  recChunks = [];
+  recorder = new MediaRecorder(rc.captureStream(REC_FPS), {
+    mimeType: mime || undefined,
+    videoBitsPerSecond: 25_000_000,
+  });
+  recorder.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
+  recorder.onstop = () => {
+    const type = recorder.mimeType || mime || 'video/webm';
+    const ext = type.includes('mp4') ? 'mp4' : 'webm';
+    const url = URL.createObjectURL(new Blob(recChunks, { type }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `glasses-screen-${new Date().toISOString().replace(/[:.]/g, '-')}.${ext}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    log(`saved ${a.download} (${REC_SCALE * W}x${REC_SCALE * H} @ ${REC_FPS}fps)`);
+  };
+  recorder.start(1000);
+  recTimer = setInterval(paint, 1000 / REC_FPS);
+  recStart = Date.now();
+  recBtn.classList.add('recording');
+  const tick = () => {
+    const s = Math.floor((Date.now() - recStart) / 1000);
+    recBtn.textContent = `■ Stop (${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')})`;
+    document.title = `● REC ${recBtn.textContent.slice(7)}`;
+  };
+  tick();
+  recClock = setInterval(tick, 500);
+  log(`recording started (${mime || 'default codec'})`);
+}
+
+function stopRecording() {
+  if (!recorder) return;
+  clearInterval(recTimer);
+  clearInterval(recClock);
+  recorder.stop();
+  recorder = null;
+  recBtn.classList.remove('recording');
+  recBtn.innerHTML = '&#9679; Record screen (R)';
+  document.title = 'ActiveLook Glasses Simulator';
+}
+
+function toggleRecording() {
+  if (recorder) stopRecording(); else startRecording();
+}
+recBtn.addEventListener('click', toggleRecording);
+window.addEventListener('keydown', (e) => {
+  if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey) toggleRecording();
+});
 
 let socket = null;
 const tapBtn = document.getElementById('tap-btn');

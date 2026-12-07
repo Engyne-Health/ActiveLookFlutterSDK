@@ -629,23 +629,28 @@ function startRecording() {
   paint();
   const mime = pickRecMime();
   recChunks = [];
-  recorder = new MediaRecorder(rc.captureStream(REC_FPS), {
+  // Local `rec`, not the global `recorder`: stopRecording() nulls that straight after stop(), before onstop fires.
+  const rec = new MediaRecorder(rc.captureStream(REC_FPS), {
     mimeType: mime || undefined,
     videoBitsPerSecond: 25_000_000,
   });
-  recorder.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
-  recorder.onstop = () => {
-    const type = recorder.mimeType || mime || 'video/webm';
+  recorder = rec;
+  rec.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
+  rec.onerror = (e) => log(`recorder error: ${e.error?.message ?? e}`);
+  rec.onstop = () => {
+    const type = rec.mimeType || mime || 'video/webm';
     const ext = type.includes('mp4') ? 'mp4' : 'webm';
     const url = URL.createObjectURL(new Blob(recChunks, { type }));
     const a = document.createElement('a');
     a.href = url;
     a.download = `glasses-screen-${new Date().toISOString().replace(/[:.]/g, '-')}.${ext}`;
+    a.style.display = 'none';
+    document.body.appendChild(a);
     a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 10000);
     log(`saved ${a.download} (${REC_SCALE * W}x${REC_SCALE * H} @ ${REC_FPS}fps)`);
   };
-  recorder.start(1000);
+  rec.start(1000);
   recTimer = setInterval(paint, 1000 / REC_FPS);
   recStart = Date.now();
   recBtn.classList.add('recording');

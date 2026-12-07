@@ -297,12 +297,41 @@ function imgPlaceholder(x, y) {
 // once and cached by name; draws are silently skipped until each finishes
 // loading (typically well before the app's first render call arrives).
 const ICON_CACHE = {};
+// Most icon PNGs have an opaque black background (black = see-through on the
+// additive glasses optic) and a dim grey glyph, while position.png is already
+// a bright white glyph on transparency. Each icon is converted once on load to
+// the position.png look: white glyph, alpha from brightness, so black
+// disappears (needed for a keyed/blue-screen background) and every icon reads
+// the same.
 function loadIcon(name) {
   if (ICON_CACHE[name]) return ICON_CACHE[name];
+  const holder = { complete: false, naturalWidth: 0, canvas: null };
+  ICON_CACHE[name] = holder;
   const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const cx = c.getContext('2d');
+    cx.drawImage(img, 0, 0);
+    const data = cx.getImageData(0, 0, c.width, c.height);
+    const px = data.data;
+    let max = 1;
+    for (let i = 0; i < px.length; i += 4) {
+      max = Math.max(max, Math.max(px[i], px[i + 1], px[i + 2]) * (px[i + 3] / 255));
+    }
+    for (let i = 0; i < px.length; i += 4) {
+      const lum = Math.max(px[i], px[i + 1], px[i + 2]) * (px[i + 3] / 255);
+      px[i] = px[i + 1] = px[i + 2] = 255;
+      px[i + 3] = Math.round(255 * Math.min(1, lum / max));
+    }
+    cx.putImageData(data, 0, 0);
+    holder.canvas = c;
+    holder.naturalWidth = c.width;
+    holder.complete = true;
+  };
   img.src = `/icons/${name}.png`;
-  ICON_CACHE[name] = img;
-  return img;
+  return holder;
 }
 
 // This simulator can't derive icon/text placement from the real wire
@@ -318,7 +347,7 @@ function loadIcon(name) {
 function rowIcon(name, x, y, size) {
   const img = loadIcon(name);
   if (!img.complete || img.naturalWidth === 0) return;
-  ctx.drawImage(img, x, y, size, size);
+  ctx.drawImage(img.canvas, x, y, size, size);
 }
 
 // (x, y) is the text's plain left/baseline-bottom start in canvas space -
@@ -396,7 +425,7 @@ const ROW_ICON_SIZE = 40;
 // If ActiveLookEngyneConfig ever gives rows their own distinct colors, this
 // table needs a `color` per row too.
 const ENGYNE_ROW_FONT_ID = 2;
-const ENGYNE_ROW_COLOR = 1; // ActiveLookColorPalette.green, see PALETTE above
+const ENGYNE_ROW_COLOR = 0xC3; // ActiveLookColorPalette.green (was 1, a near-black swatch)
 // x0/y0: _flipPoint(240, y) for y=50/110/170/230 (see this block's doc
 // comment) - the row's own screen-relative top-left after this unit's one
 // real, confirmed whole-screen 180deg flip.

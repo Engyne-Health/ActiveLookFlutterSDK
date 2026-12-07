@@ -88,6 +88,16 @@
     user-select: none;
   }
   #unflip-label input { vertical-align: middle; margin-right: 6px; }
+  #rotate-label {
+    display: block;
+    font-size: 12px;
+    color: #888;
+    margin-bottom: 12px;
+    cursor: pointer;
+    user-select: none;
+  }
+  #rotate-label input { vertical-align: middle; margin-right: 6px; }
+  body.clean #rotate-label { display: none; }
   body.clean { padding: 0; align-items: flex-start; overflow: hidden; }
   body.clean h1, body.clean #status, body.clean #unflip-label,
   body.clean #tap-btn, body.clean #log { display: none; }
@@ -100,6 +110,10 @@
 <label id="unflip-label">
   <input type="checkbox" id="unflip-checkbox" checked />
   Un-flip coordinates (undo this unit's 180&deg; hardware quirk)
+</label>
+<label id="rotate-label">
+  <input type="checkbox" id="rotate-checkbox" />
+  Auto-rotate screens every 10 seconds (sends a double tap)
 </label>
 <div id="screen-wrap">
   <canvas id="screen" width="304" height="256" style="width: 608px; height: 512px;"></canvas>
@@ -690,6 +704,25 @@ tapBtn.addEventListener('click', () => {
   socket.send(JSON.stringify({ event: 'sensorTap' }));
   log('-> sensorTap (double tap)');
 });
+
+// Auto-rotate: a double tap every ROTATE_SECONDS cycles the app's glasses screens (map, stats, elevation...), hands-free
+// for recording. Checkbox, or ?rotate=N (seconds, default 10) to start it on load - needed in ?clean mode, which hides
+// the checkbox.
+const rotateCheckbox = document.getElementById('rotate-checkbox');
+const ROTATE_SECONDS = Math.max(2, parseInt(params.get('rotate') ?? '10', 10) || 10);
+let rotateTimer = null;
+function sendTap() {
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  socket.send(JSON.stringify({ event: 'sensorTap' }));
+  log('-> sensorTap (auto-rotate)');
+}
+function setRotate(on) {
+  clearInterval(rotateTimer);
+  rotateTimer = on ? setInterval(sendTap, ROTATE_SECONDS * 1000) : null;
+  rotateCheckbox.checked = on;
+}
+rotateCheckbox.addEventListener('change', () => setRotate(rotateCheckbox.checked));
+if (params.has('rotate')) setRotate(true);
 
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';

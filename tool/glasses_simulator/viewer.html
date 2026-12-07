@@ -95,8 +95,20 @@
 <div id="log"></div>
 
 <script>
-const canvas = document.getElementById('screen');
+// Double-buffered like the real device's hold/flush: all drawing goes to the off-screen `canvas`, and the visible
+// `screenCanvas` is only updated by present() - on a holdFlush "flush", or straight away when not holding. Without
+// this the app's per-frame clear() was visible as a blank flash before each redraw (flicker).
+const screenCanvas = document.getElementById('screen');
+const screenCtx = screenCanvas.getContext('2d');
+const canvas = document.createElement('canvas');
+canvas.width = screenCanvas.width;
+canvas.height = screenCanvas.height;
 const ctx = canvas.getContext('2d');
+let held = false;
+let heldTimer = null;
+function present() {
+  screenCtx.drawImage(canvas, 0, 0);
+}
 const statusEl = document.getElementById('status');
 const logEl = document.getElementById('log');
 
@@ -124,8 +136,8 @@ function parseBg() {
 }
 const BG_COLOR = parseBg();
 const SCALE = Math.max(1, Math.min(8, parseInt(params.get('scale') ?? '2', 10) || 2));
-canvas.style.width = (W * SCALE) + 'px';
-canvas.style.height = (H * SCALE) + 'px';
+screenCanvas.style.width = (W * SCALE) + 'px';
+screenCanvas.style.height = (H * SCALE) + 'px';
 document.getElementById('screen-wrap').style.background = BG_COLOR;
 if (CLEAN) {
   document.body.classList.add('clean');
@@ -186,6 +198,7 @@ function clear() {
   ctx.fillRect(0, 0, W, H);
 }
 clear();
+present();
 
 function point(x, y) {
   ctx.fillStyle = drawColor();
@@ -536,6 +549,11 @@ function handle(msg) {
       log(`(not rendered - saved on-device) ${msg.cmd} ${JSON.stringify(msg)}`);
       return;
     case 'holdFlush':
+      held = msg.action === 'hold';
+      clearTimeout(heldTimer);
+      // Safety: never leave the screen frozen if the app drops before its flush.
+      if (held) heldTimer = setTimeout(() => { held = false; present(); }, 1500);
+      break;
     case 'luma':
     case 'als':
     case 'power':
@@ -550,6 +568,7 @@ function handle(msg) {
       log(`(unhandled) ${msg.cmd} ${JSON.stringify(msg)}`);
       return;
   }
+  if (!held) present();
   log(JSON.stringify(msg));
 }
 

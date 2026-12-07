@@ -206,7 +206,9 @@ function rect(x1, y1, x2, y2, filled) {
   ctx.fillStyle = drawColor();
   const x = Math.min(x1, x2), y = Math.min(y1, y2);
   const w = Math.abs(x2 - x1), h = Math.abs(y2 - y1);
-  if (filled) ctx.fillRect(x, y, w, h);
+  // Corners are inclusive (a 2px-tall row is y2 = y1 + 1), so a filled rect covers w+1 by h+1 pixels. Without
+  // the +1, stacked rows (e.g. the map's athlete arrow) rendered with 1px gaps and looked interlaced.
+  if (filled) ctx.fillRect(x, y, w + 1, h + 1);
   else ctx.strokeRect(x + 0.5, y + 0.5, w, h);
 }
 

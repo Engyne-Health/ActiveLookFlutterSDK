@@ -15,7 +15,7 @@ let package = Package(
         .package(name: "FlutterFramework", path: "../FlutterFramework"),
         // ActiveLook's official iOS SDK — not on the Swift Package Index, resolved directly
         // from its GitHub tag per docs/plan-race-mode-activelook-glasses.md §7.4/§13.3.
-        .package(url: "https://github.com/ActiveLook/ios-sdk.git", exact: "4.5.5"),
+        .package(path: "Vendor/ios-sdk"),
     ],
     targets: [
         .target(
